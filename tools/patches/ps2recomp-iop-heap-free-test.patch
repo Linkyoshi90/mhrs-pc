@@ -1,0 +1,27 @@
+diff --git a/ps2xTest/src/ps2_sif_dma_tests.cpp b/ps2xTest/src/ps2_sif_dma_tests.cpp
+index 98bcd3a..8440108 100644
+--- a/ps2xTest/src/ps2_sif_dma_tests.cpp
++++ b/ps2xTest/src/ps2_sif_dma_tests.cpp
+@@ -206,6 +206,22 @@ void register_ps2_sif_dma_tests()
+             t.IsTrue(env.runtime.allocateIopMemory(0xD0FD0u, 64u) != 0u, "the next level's bank still fits");
+         });
+ 
++        tc.Run("sceSifFreeIopHeap frees a sound bank so the next level's bank fits", [](TestCase &t)
++        {
++            TestEnv env;
++            // Level 1's scripted bank and level 2's (0xd0f90 + 64) do not fit the IOP heap together.
++            setRegU32(env.ctx, 4, 0xDA9B0u);
++            ps2_stubs::sceSifAllocIopHeap(env.rdram.data(), &env.ctx, &env.runtime);
++            const uint32_t bank1 = ::getRegU32(&env.ctx, 2);
++            t.IsTrue(bank1 != 0u, "level 1's bank fits");
++            setRegU32(env.ctx, 4, bank1);
++            ps2_stubs::sceSifFreeIopHeap(env.rdram.data(), &env.ctx, &env.runtime);
++            t.IsTrue(getRegS32(env.ctx, 2) == 0, "sceSifFreeIopHeap reports success");
++            setRegU32(env.ctx, 4, 0xD0FD0u);
++            ps2_stubs::sceSifAllocIopHeap(env.rdram.data(), &env.ctx, &env.runtime);
++            t.IsTrue(::getRegU32(&env.ctx, 2) != 0u, "level 2's bank fits after the free");
++        });
++
+         tc.Run("IOP heap DMA uses private backing instead of aliasing EE RDRAM", [](TestCase &t)
+         {
+             TestEnv env;

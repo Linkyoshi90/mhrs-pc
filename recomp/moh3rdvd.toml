@@ -78,6 +78,9 @@ stubs = [
   "sceWrite@0x003440B0",
   "sceSifInitIopHeap@0x003443D0",
   "sceSifAllocIopHeap@0x00344458",
+  # The guest free only sends its RPC once the guest sceSifInitIopHeap has run, which the stub above replaces,
+  # so without this every freed sound bank leaked and the next level's banks no longer fit the IOP heap.
+  "sceSifFreeIopHeap@0x003444C8",
   "_sceSifLoadModule@0x00344840",
   "sceSifResetIop@0x00344AB0",
   "sceSifSyncIop@0x00344BF0",
