@@ -18,7 +18,12 @@ MINGW=$HOME/opt/mingw-w64
 export PATH="$HOME/bin:$HOME/.local/bin:$PATH" # non-login shells (wsl bash script) skip ~/.profile
 # Debian/Ubuntu packages for the build (installed by `build.sh install`).
 PKGS="build-essential cmake ninja-build git rsync curl python3-venv binutils-mips-linux-gnu glslang-tools
-    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev"
+    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev
+    libx11-dev libxrandr-dev libxinerama-dev libxcursor-dev libxi-dev libgl-dev"
+# One header per library the configure step needs (raylib's GLFW wants X11 + OpenGL even for the Windows target,
+# whose recompiler is built from the same Linux tree).
+HEADERS="X11/Xlib.h X11/extensions/Xrandr.h X11/extensions/Xinerama.h X11/Xcursor/Xcursor.h X11/extensions/XInput2.h
+    GL/gl.h vulkan/vulkan.h libavcodec/avcodec.h libswresample/swresample.h"
 
 check() {
     local missing=()
@@ -26,6 +31,9 @@ check() {
         command -v "$t" >/dev/null || missing+=("$t")
     done
     python3 -c 'import venv, ensurepip' 2>/dev/null || missing+=(python3-venv)
+    for h in $HEADERS; do
+        echo "#include <$h>" | g++ -fsyntax-only -x c++ - 2>/dev/null || missing+=("$h")
+    done
     if [ "$target" = windows ]; then
         [ -x "$MINGW/usr/bin/x86_64-w64-mingw32-g++-posix" ] || command -v apt-get >/dev/null || missing+=("apt-get (to fetch mingw-w64)")
         [ -f "${VULKAN_DLL:-/mnt/c/Windows/System32/vulkan-1.dll}" ] || missing+=("vulkan-1.dll (install a GPU driver)")
