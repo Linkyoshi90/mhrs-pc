@@ -3,6 +3,7 @@
 
     python launcher.py                  window (needs tkinter)
     python launcher.py status           what is done / missing
+    python launcher.py tools            install the build tools (WSL + Ubuntu on Windows, then apt packages)
     python launcher.py load <game.iso>  unpack the ISO, then build
     python launcher.py build            generate the code and build the game for this OS
     python launcher.py play
@@ -156,7 +157,7 @@ def tools_status():
         out = p.communicate(timeout=120)[0].replace("\0", "").strip()  # wsl.exe's own errors are UTF-16
         return p.returncode == 0, out
     except FileNotFoundError:
-        return False, "WSL is not installed: run `wsl --install` in an admin terminal, reboot, then start the launcher again" if WIN else "bash not found"
+        return False, "WSL is not installed: press Install tools" if WIN else "bash not found"
     except subprocess.TimeoutExpired:
         p.kill()
         return False, "build tool check timed out"
@@ -175,12 +176,51 @@ def status():
     ]
 
 
-def build(log=print):
-    p = backend("build", TARGET)
+def stream(p, log):
+    """Log a backend process's output; returns its exit code."""
     for line in p.stdout:
-        log(line.rstrip())
-    if p.wait() != 0:
-        raise RuntimeError(f"build failed (exit {p.returncode}); fix the error above and press Build again, it continues where it stopped")
+        log(line.replace("\0", "").rstrip())
+    return p.wait()
+
+
+def build(log=print):
+    if stream(backend("build", TARGET), log) != 0:
+        raise RuntimeError("build failed; fix the error above and press Build again, it continues where it stopped")
+
+
+def wsl_has_distro():
+    try:
+        p = subprocess.run(["wsl", "-l", "-q"], capture_output=True, timeout=60, creationflags=NO_WINDOW)
+    except (FileNotFoundError, subprocess.TimeoutExpired):
+        return False
+    return p.returncode == 0 and bool(p.stdout.decode("utf-16-le", "replace").strip("﻿\0\r\n "))
+
+
+def install_tools(log=print):
+    """Windows without WSL: install WSL + Ubuntu (admin prompt, then a reboot). Otherwise apt-get the build packages as root."""
+    if WIN and not wsl_has_distro():
+        log("Installing WSL with Ubuntu: confirm the administrator prompt...")
+        r = subprocess.run(["powershell", "-NoProfile", "-Command",
+                            "Start-Process wsl -ArgumentList '--install','-d','Ubuntu' -Verb RunAs -Wait"], creationflags=NO_WINDOW)
+        if r.returncode != 0:
+            raise RuntimeError("WSL install was cancelled or failed")
+        log("WSL is installed. Restart Windows; when the Ubuntu window opens, pick a user name and password. "
+            "Then start the launcher again and press Install tools once more.")
+        return
+    script = "tools/launcher/build.sh"
+    if WIN:
+        cmd = ["wsl", "-u", "root", "--cd", str(ROOT), "bash", script, "install"]  # root without a password prompt
+    elif os.geteuid() == 0:
+        cmd = ["bash", str(ROOT / script), "install"]
+    elif shutil.which("pkexec"):
+        cmd = ["pkexec", "bash", str(ROOT / script), "install"]  # the desktop's password prompt
+    else:
+        raise RuntimeError(f"run this in a terminal, then press Install tools again: sudo bash {ROOT / script} install")
+    log("Installing the build packages (a few minutes)...")
+    p = subprocess.Popen(cmd, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace",
+                         creationflags=NO_WINDOW)
+    if stream(p, log) != 0:
+        raise RuntimeError("installing the build tools failed: see the messages above")
 
 
 def play():
@@ -246,6 +286,7 @@ def gui():
                 log(detail)
         _, unpacked, tools, built = (ok for _, ok, _ in state)
         buttons["load"]["state"] = "normal"
+        buttons["tools"]["state"] = "disabled" if tools else "normal"
         buttons["build"]["state"] = "normal" if unpacked and tools else "disabled"
         buttons["play"]["state"] = "normal" if built and state[0][1] and unpacked else "disabled"
 
@@ -267,9 +308,11 @@ def gui():
     def on_load():
         path = filedialog.askopenfilename(title="Medal of Honor: Rising Sun disc image", filetypes=[("Disc image", "*.iso"), ("All files", "*")])
         if path:
-            run(lambda: load_iso(path, log), lambda: build(log))
+            run(lambda: load_iso(path, log),
+                lambda: build(log) if tools_status()[0] else log("Next: press Install tools, then Build."))
 
     buttons["load"] = tk.Button(bar, text="Load ISO...", command=on_load)
+    buttons["tools"] = tk.Button(bar, text="Install tools", command=lambda: run(lambda: install_tools(log)))
     buttons["build"] = tk.Button(bar, text="Build", command=lambda: run(lambda: build(log)))
     buttons["play"] = tk.Button(bar, text="Play", command=lambda: run(play))
     for b in buttons.values():
@@ -352,6 +395,8 @@ def main(argv):
     if cmd == "load" and len(argv) == 2:
         load_iso(argv[1])
         build()
+    elif cmd == "tools":
+        install_tools()
     elif cmd == "build":
         build()
     elif cmd == "play":

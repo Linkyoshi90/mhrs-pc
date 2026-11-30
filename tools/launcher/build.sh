@@ -2,6 +2,7 @@
 # Launcher back end: everything between "extracted/ exists" and "a game binary sits in dist/".
 # Runs on Linux, or inside WSL when the launcher runs on Windows (launcher.py calls it either way).
 # usage: build.sh check <linux|windows>     list missing build tools (exit 1 if a required one is missing)
+#        build.sh install                   apt-get the build packages (as root)
 #        build.sh build <linux|windows>     dist/MOHRS-x86_64.AppImage  or  dist/windows/ps2EntryRunner.exe
 # Every step is skipped when its output is already there, so a rerun continues where the last one stopped.
 # MHRS_WORK: PS2Recomp checkout + build trees (default ~/.cache/mhrs-pc); MHRS_JOBS: compile jobs (default 4,
@@ -15,6 +16,9 @@ JOBS=${MHRS_JOBS:-4}
 PS2RECOMP_REV=e563698
 MINGW=$HOME/opt/mingw-w64
 export PATH="$HOME/bin:$HOME/.local/bin:$PATH" # non-login shells (wsl bash script) skip ~/.profile
+# Debian/Ubuntu packages for the build (installed by `build.sh install`).
+PKGS="build-essential cmake ninja-build git rsync curl python3-venv binutils-mips-linux-gnu glslang-tools
+    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev"
 
 check() {
     local missing=()
@@ -29,11 +33,18 @@ check() {
     command -v glslangValidator >/dev/null || echo "note: no glslangValidator (glslang-tools): the GPU renderer would be built as CPU passthrough"
     if [ ${#missing[@]} -gt 0 ]; then
         echo "missing: ${missing[*]}"
-        echo "Debian/Ubuntu: sudo apt install build-essential cmake ninja-build git rsync curl python3-venv binutils-mips-linux-gnu glslang-tools \\"
-        echo "    libavcodec-dev libavformat-dev libavutil-dev libswscale-dev libswresample-dev libvulkan-dev"
+        echo "press Install tools, or: sudo apt install" $PKGS
         return 1
     fi
     echo "build tools: ok"
+}
+
+# Run as root (the launcher uses `wsl -u root` on Windows, pkexec on Linux).
+install() {
+    command -v apt-get >/dev/null || { echo "no apt-get: install these packages (or your distro's names for them): $PKGS"; exit 1; }
+    export DEBIAN_FRONTEND=noninteractive
+    apt-get update
+    apt-get install -y $PKGS
 }
 
 step() { echo; echo "=== $*"; }
@@ -113,5 +124,6 @@ build() {
 case "$cmd" in
     check) check ;;
     build) build ;;
-    *) echo "usage: $0 check|build <linux|windows>"; exit 2 ;;
+    install) install ;;
+    *) echo "usage: $0 check|build|install <linux|windows>"; exit 2 ;;
 esac
